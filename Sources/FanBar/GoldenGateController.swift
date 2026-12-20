@@ -1,5 +1,6 @@
 import AppKit
 
+@MainActor
 public final class GoldenGateController {
     public static let shared = GoldenGateController()
 
@@ -10,10 +11,14 @@ public final class GoldenGateController {
     public var onRequestToggleMode: (() -> Void)?
 
     private var touchBarButton: NSButton?
-    // TODO: ใส่ตัวแปร DFRElement / NSTouchBar ของ GoldenGate ที่คุณเขียนไว้ตรงนี้
 
     public var isEnabled: Bool {
-        get { UserDefaults.standard.bool(forKey: enabledKey) }
+        get {
+            if UserDefaults.standard.object(forKey: enabledKey) == nil {
+                return true
+            }
+            return UserDefaults.standard.bool(forKey: enabledKey)
+        }
         set {
             UserDefaults.standard.set(newValue, forKey: enabledKey)
             newValue ? start() : stop()
@@ -25,8 +30,6 @@ public final class GoldenGateController {
     public func start() {
         guard !isRunning else { return }
         isRunning = true
-
-        // 1. สร้าง UI หรือลงทะเบียน Control Strip / Touch Bar ของ GoldenGate
         setupGoldenGateUI()
         print("[GoldenGate] Touch Bar add-on started")
     }
@@ -34,31 +37,23 @@ public final class GoldenGateController {
     public func stop() {
         guard isRunning else { return }
         isRunning = false
-
-        // 2. ถอดแถบ Touch Bar / Control Strip ออกจากระบบเพื่อคืนพื้นที่
         teardownGoldenGateUI()
         print("[GoldenGate] Touch Bar add-on stopped")
     }
 
     public func update(metrics: GoldenGateMetrics) {
         guard isRunning else { return }
-        DispatchQueue.main.async { [weak self] in
-            self?.touchBarButton?.title = metrics.touchBarSummary
-            // TODO: อัปเดต Sparkline หรือ View อื่น ๆ ของ GoldenGate ตรงนี้
-        }
+        touchBarButton?.title = metrics.touchBarSummary
     }
 
     private func setupGoldenGateUI() {
         let button = NSButton(title: "--°C · -- RPM", target: self, action: #selector(handleTouchBarTap))
         button.bezelStyle = .rounded
         self.touchBarButton = button
-
-        // เรียกโค้ดสร้าง Touch Bar / DFRElement ของ GoldenGate ตรงนี้
     }
 
     private func teardownGoldenGateUI() {
         touchBarButton = nil
-        // เรียกโค้ดซ่อน/ลบ DFRElement ของ GoldenGate ตรงนี้
     }
 
     @objc private func handleTouchBarTap() {
