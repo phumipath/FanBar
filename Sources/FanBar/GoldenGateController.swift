@@ -9,9 +9,9 @@ public final class GoldenGateController: NSObject {
     public static let shared = GoldenGateController()
 
     private let enabledKey = "com.fanbar.goldengate.enabled"
+    private let statusFilePath = "/tmp/fanbar_status.txt"
     private(set) var isRunning = false
 
-    /// Closure ให้ฝั่ง GoldenGate กดย้อนกลับไปสั่งเปลี่ยนโหมดพัดลมใน FanBar ได้
     public var onRequestToggleMode: (() -> Void)?
 
     private var touchBar: NSTouchBar?
@@ -38,19 +38,19 @@ public final class GoldenGateController: NSObject {
         guard !isRunning else { return }
         isRunning = true
         setupGoldenGateUI()
-        print("[GoldenGate] Touch Bar add-on started")
     }
 
     public func stop() {
         guard isRunning else { return }
         isRunning = false
         teardownGoldenGateUI()
-        print("[GoldenGate] Touch Bar add-on stopped")
     }
 
     public func update(metrics: GoldenGateMetrics) {
         guard isRunning else { return }
-        touchBarButton?.title = metrics.touchBarSummary
+        let summary = metrics.touchBarSummary
+        touchBarButton?.title = summary
+        try? summary.write(toFile: statusFilePath, atomically: true, encoding: .utf8)
     }
 
     private func setupGoldenGateUI() {
@@ -58,8 +58,6 @@ public final class GoldenGateController: NSObject {
         bar.delegate = self
         bar.defaultItemIdentifiers = [.goldenGateMetrics]
         self.touchBar = bar
-
-        // ผูก Touch Bar เข้ากับหน้าต่าง/แอปของ FanBar
         NSApp.touchBar = bar
     }
 
