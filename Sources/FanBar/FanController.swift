@@ -149,8 +149,6 @@ final class FanController: ObservableObject {
     }
 
     @Published private(set) var compatibilityObservation: CompatibilityObservation?
-    // Recorded only by user-started control and the compatibility test, so a routine
-    // background curve write can never overwrite a deliberate result.
     @Published private(set) var manualControlEvidence: CompatibilityControlEvidence = .unverified {
         didSet { persistCompatibilityControlEvidence() }
     }
@@ -159,7 +157,6 @@ final class FanController: ObservableObject {
         didSet { persistCompatibilityControlEvidence() }
     }
 
-    // Assigned just before the matching evidence, whose didSet persists both.
     @Published private(set) var manualControlFailure: CompatibilityControlFailure?
     @Published private(set) var curveControlFailure: CompatibilityControlFailure?
 
@@ -182,34 +179,24 @@ final class FanController: ObservableObject {
     @Published private(set) var helperState: HelperState = .notRegistered
     @Published private(set) var temperatureHistory: [ThermalReading] = []
     @Published private(set) var usage = SystemUsage()
-    /// CPU, memory, and GPU utilization over the last minute, oldest first, for trend lines.
     @Published private(set) var cpuHistory: [Double] = []
     @Published private(set) var memoryHistory: [Double] = []
     @Published private(set) var gpuHistory: [Double] = []
     private(set) var menuBarThermalResources = MenuBarThermalResources()
-    /// Apps using the most CPU; only sampled while the panel's CPU detail is open.
     @Published private(set) var topApps: TopAppsSnapshot?
     @Published private(set) var launchAtLoginEnabled = false
     @Published private(set) var launchAtLoginRequiresApproval = false
-    /// Persisted default applied each time control leaves Automatic.
     @Published private(set) var defaultAutomaticRestoreDuration: AutomaticRestoreDuration = .thirtyMinutes
-    /// The current manual session's duration; panel edits change only this.
     @Published private(set) var automaticRestoreDuration: AutomaticRestoreDuration = .thirtyMinutes
     @Published private(set) var automaticRestoreDeadline: Date?
     @Published private(set) var curveTemperatureCelsius: Double?
     @Published private(set) var curveOutputFraction: Float?
-    /// Active smart-cooling curve (user-editable; persisted via FanCurvePreferences).
     @Published private(set) var curveProfile: FanCurveProfile
-    /// Preset (built-in or custom) whose curve is active for editing / smart mode.
     @Published private(set) var curveCoolingPreset: CoolingPresetID
-    /// Stored curves of the built-in presets.
     private var curvePresetSlots: [FanCoolingPreset: FanCurveProfile]
-    /// User-created presets in creation order; each carries its own curve.
     @Published private(set) var customPresets: [CustomCoolingPreset]
-    /// Optional preset applied automatically once when FanBar starts.
     @Published private(set) var startupCoolingPreset: CoolingPresetID?
     @Published private(set) var highTemperatureNotificationsEnabled: Bool
-    /// Last accepted manual target, offered again when selecting Manual.
     @Published private(set) var customFixedRPM: Int?
 
     @Published private(set) var highTemperatureThresholdCelsius = ThermalAlertSettings.thresholdCelsius
@@ -219,29 +206,18 @@ final class FanController: ObservableObject {
     @Published var memoryPressureAlertSensitivity = MemoryPressureAlertSensitivity.load()
     @Published var memoryPressureAlertSound = MemoryPressureAlertSettings.sound()
     @Published var isRequestingMemoryAlertPermission = false
-    /// Non-nil while the Mac is under critical memory pressure or swap/disk exhaustion risk.
     @Published var criticalMemoryPressureAlert: MemoryPressureAssessment?
-    /// Highest-memory user app fetched on demand while the critical memory banner is visible.
     @Published var topMemoryAppForBanner: TopMemoryApp?
     @Published private(set) var switchFeedback: SwitchFeedbackSignal?
     @Published private(set) var modeActionFeedback: ModeActionFeedback?
-    /// What FanBar did, or is about to do, on its own; shown under the mode strip.
     @Published private(set) var controlNotice: ControlNotice?
-    /// Set once the helper reports that this Mac's SMC has no fan mode key.
     @Published private(set) var manualControlUnsupported = false
     @Published private(set) var handBackRemindersEnabled = HandBackNotification.remindersEnabled
-    /// With the panel open, notices stay in the panel instead of becoming notifications.
     private(set) var isPanelVisible = false
-    /// Opens the panel when a hand-back notification is clicked.
     var showPanel: (() -> Void)?
-    /// Injectable safe inspection actions for notification buttons and panel banners.
     var onOpenActivityMonitor: () -> Void = ActivityMonitorLauncher.open
     var onRevealInFinder: (String) -> Void = ActivityMonitorLauncher.revealInFinder(path:)
 
-    /// Describes the per-fan target produced by the active curve output.
-    /// A single range keeps the compact UI useful when fans have different
-    /// hardware limits while making clear that this is a target, not a live
-    /// RPM reading.
     var curveOutputSummary: String? {
         guard let fraction = curveOutputFraction,
               let range = Self.curveTargetRange(fraction: fraction, fans: fans) else {
@@ -265,8 +241,6 @@ final class FanController: ObservableObject {
         )
     }
 
-    /// Lowest and highest per-fan target the helper will write for a curve
-    /// fraction, using the same rule as the hardware driver.
     nonisolated static func curveTargetRange(
         fraction: Float,
         fans: [FanReading]
@@ -292,28 +266,20 @@ final class FanController: ObservableObject {
     private let helperService = FanBarServiceManager()
     private let loginItemService = FanBarLoginItemManager()
     private var refreshTimer: Timer?
-    /// Optional CSV log fed by the same readings as the menu; see docs/design/temperature-logging.md.
     let temperatureLog = TemperatureLogRecorder()
     private var diagnosticSamples: [DiagnosticSample] = []
     private let widgetSnapshotDestination: WidgetSnapshotDestination
     private var lastWidgetTimelineReloadDate: Date?
     private var lastWidgetSnapshotPublishDate: Date?
-    /// Last snapshot actually written to disk, ignoring `updatedAt`, so the
-    /// 2s refresh timer does not re-write an unchanged snapshot every tick.
     private var lastPublishedWidgetSnapshot: FanBarWidgetSnapshot?
     private var automaticRestoreTask: Task<Void, Never>?
-    /// Fires one minute before `automaticRestoreTask`.
     private var automaticRestoreWarningTask: Task<Void, Never>?
-    /// Asked once per launch, when a timed manual mode first starts.
     private var requestedHandBackNotificationPermission = false
     private var curveUpdateTask: Task<Void, Never>?
-    /// A hand-back sent outside a mode switch; writes wait for it as they wait for a curve step.
     private var handBackTask: Task<Void, Never>?
-    /// When a profile edit arrives while a hardware write is in flight, re-apply once it finishes.
     private var pendingCurveHardwareApply = false
     private var curveMissingTemperatureSamples = 0
     private var curveLockoutBreaker = SMCWriteLockoutBreaker()
-    /// Retries a mode the SMC refused; see `SMCLockoutRecovery`.
     private lazy var smcLockoutRetrier = makeSMCLockoutRetrier()
     private let systemPowerRuntime: SystemPowerRuntime
     private var powerObserver: AnyObject?
@@ -343,28 +309,19 @@ final class FanController: ObservableObject {
     var memoryBannerTopAppGeneration = 0
     var lastMemoryBannerTopAppRefresh: Date?
     let readTopMemoryApps: @Sendable () -> [TopMemoryApp]
-    /// Optional for unit-test hosts that are not application bundles; the app
-    /// always uses the system notification center through the default value.
     let notificationCenter: UNUserNotificationCenter?
     private let notificationDelegate = ThermalNotificationDelegate()
     private let fixedRPMDefaults: UserDefaults?
     private let automaticRestoreTestInterval: TimeInterval?
-    // One hour of readings at the two-second refresh cadence used below.
     private let maximumTemperatureSamples = 2_000
-    /// The full hour is about 1,800 samples, so persisting on every tick would rewrite
-    /// the whole defaults entry every two seconds. Saving every 30 seconds loses at most
-    /// that much history on a crash.
     private static let temperatureHistorySaveInterval: TimeInterval = 30
     private var lastTemperatureHistorySaveDate: Date?
     private let readUsage: () -> SystemUsage
     let readMemoryPressureUsage: (SystemUsage, MemoryPressureLevel, Date) -> SystemUsage
     private let topAppsReader = TopAppsReader()
-    /// Enumerating processes takes milliseconds, so it stays off the main thread.
     let topAppsQueue = DispatchQueue(label: "local.fanbar.top-apps", qos: .utility)
     private var isSamplingTopApps = false
-    /// Bumped on every start and stop, so a late result from an earlier session is dropped.
     private var topAppsGeneration = 0
-    /// Sixty seconds at the two-second refresh cadence.
     nonisolated static let usageHistorySampleCount = 30
 
     private static func appendUsage(_ value: Double?, to history: inout [Double]) {
@@ -381,16 +338,10 @@ final class FanController: ObservableObject {
     private let helperBuildVersion: String
     private let helperBundlePath: String
 
-    /// Drives the solid-hub menu bar glyph: any mode other than macOS's own
-    /// automatic control counts as FanBar being in charge.
     var isManualStatus: Bool {
         mode != .automatic
     }
 
-    /// Where refresh ticks publish the widget snapshot. A test run must pass
-    /// `.disabled` (or a temporary directory): the default writes into the
-    /// real `~/Library/Group Containers` App Group container, and `swift test`
-    /// must not leave anything behind outside the build directory.
     enum WidgetSnapshotDestination {
         case sharedContainer
         case directory(URL)
@@ -402,7 +353,6 @@ final class FanController: ObservableObject {
         }
     }
 
-    // Initializes the existing controller dependency graph and restores version-scoped evidence.
     // swiftlint:disable:next function_body_length
     init(
         automaticRestoreTestInterval: TimeInterval? = nil,
@@ -545,10 +495,21 @@ final class FanController: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor in self?.refreshDisplayPreferences() }
         }
+
+        // --- เชื่อมปุ่มกดบน GoldenGate Touch Bar กลับมาที่ FanController ---
+        GoldenGateController.shared.onRequestToggleMode = { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                if self.mode == .automatic {
+                    self.setCoolingPreset(.builtIn(.balanced))
+                } else {
+                    self.setAutomatic()
+                }
+            }
+        }
+        // -----------------------------------------------------------------
     }
 
-    /// Repaints controller-backed views and republishes the widget snapshot
-    /// after language, temperature-unit or system-locale changes.
     func refreshDisplayPreferences() {
         objectWillChange.send()
         if isAvailable, let thermal = temperatureHistory.last {
@@ -584,8 +545,6 @@ final class FanController: ObservableObject {
             smcLockoutRetrier.restartAfterWake()
         }
         if effect.scheduleReapply {
-            // The SMC may reset fan modes during sleep and answers slowly
-            // right after wake; give it a moment before writing again.
             scheduleReapplyCurrentMode(after: systemPowerRuntime.reapplyDelay)
         }
     }
@@ -593,7 +552,6 @@ final class FanController: ObservableObject {
     private func pauseAutomaticRestoreTasks() {
         automaticRestoreTask?.cancel()
         automaticRestoreTask = nil
-        // Rescheduled from the remaining time on wake, warning included.
         automaticRestoreWarningTask?.cancel()
         automaticRestoreWarningTask = nil
     }
@@ -623,7 +581,6 @@ final class FanController: ObservableObject {
         reapplyTask?.cancel()
         let retryDelay = systemPowerRuntime.reapplyDelay
         reapplyTask = Task { @MainActor [weak self] in
-            // Retry a few times; the first write after wake or a reset can time out.
             for attempt in 0..<3 {
                 let wait = attempt == 0 ? delay : retryDelay
                 do {
@@ -653,22 +610,15 @@ final class FanController: ObservableObject {
         }
     }
 
-    /// Seconds between service-status checks once both services are settled.
-    /// Each check is a synchronous XPC round trip to the system's service
-    /// daemon on the main thread, so it is too costly for every 2 s tick.
     private static let settledServiceStatusInterval: TimeInterval = 30
     private var lastServiceStatusRefresh = Date.distantPast
 
-    /// Re-reads the helper and login item status now, e.g. when the panel opens.
     func refreshServiceStatus() {
         refreshHelperStatus()
         refreshLaunchAtLoginStatus()
         lastServiceStatusRefresh = Date()
     }
 
-    /// Enumerating processes costs several milliseconds, so it runs only while the panel is
-    /// open with its CPU detail expanded. A first reading follows half a second after opening
-    /// instead of waiting for the next two-second tick.
     func setTopAppsSampling(_ enabled: Bool) {
         guard enabled != isSamplingTopApps else { return }
         isSamplingTopApps = enabled
@@ -695,7 +645,6 @@ final class FanController: ObservableObject {
     }
 
     private func refreshUsage() {
-        // Usage comes from public system counters, so it still updates while the helper is unavailable.
         usage = readUsage()
         evaluateMemoryPressure(using: usage)
         Self.appendUsage(usage.cpuFraction, to: &cpuHistory)
@@ -706,9 +655,7 @@ final class FanController: ObservableObject {
         }
     }
 
-        func refresh() {         // While a service still needs setup or approval, keep polling every         // tick so approving it in System Settings shows up right away.         let isSettled = helperState == .enabled && !launchAtLoginRequiresApproval         if !isSettled             || Date().timeIntervalSince(lastServiceStatusRefresh) >= Self.settledServiceStatusInterval {             refreshServiceStatus()         }         refreshUsage()         if localClient == nil {             do {                 localClient = try makeReadingSource()             } catch {                 menuBarThermalResources.record(thermal: nil, fans: [])                 recordDiagnosticSample(error: error)                 compatibilityObservation = CompatibilityObservation(                     sampledAt: Date(), thermal: nil, fanCount: nil, connectionFailed: true                 )                 isAvailable = false                 messageText = LocalizedControlText { error.localizedDescription }                 return             }         }         guard let localClient else { return }         let thermal = localClient.thermalReading()         appendTemperature(thermal)         do {             fans = try localClient.fans()             menuBarThermalResources.record(thermal: thermal, fans: fans)             temperatureLog.record(thermal: thermal, fans: fans, mode: mode)             recordDiagnosticSample(thermal: thermal, fanCount: fans.count)             compatibilityObservation = CompatibilityObservation(                 sampledAt: thermal.sampledAt, thermal: thermal, fanCount: fans.count, connectionFailed: false             )             helperClient.setExpectedFanCount(fans.count)             evaluateThermalAlerts(using: thermal)             publishWidgetSnapshot(thermal: thermal)              // --- ส่งข้อมูลจริงเข้า GoldenGate Touch Bar ---             let goldenGateMetrics = GoldenGateMetrics(                 cpuTemp: thermal.cpuCelsius,                 fanRPM: fans.first?.currentRPM,                 powerWatts: nil,                 modeName: "\(mode)"             )             GoldenGateController.shared.update(metrics: goldenGateMetrics)             // --------------------------------------------              if mode == .temperatureCurve, !isPausedForSleep {                 updateTemperatureCurve(using: thermal)             }             isAvailable = true             if mode == .automatic {                 // Permission state has its own actionable row; keep the header focused on fan mode.                 messageText = LocalizedControlText { fanBarText("由 macOS 自动管理", "Managed automatically by macOS") }             }             applyStartupPresetIfNeeded()         } catch {             // Fanless Macs report no fan keys; the temperatures read above are still worth logging.             menuBarThermalResources.record(thermal: thermal, fans: [])             temperatureLog.record(thermal: thermal, fans: [], mode: mode)             recordDiagnosticSample(thermal: thermal, error: error)             compatibilityObservation = CompatibilityObservation(                 sampledAt: thermal.sampledAt, thermal: thermal, fanCount: nil, connectionFailed: false             )             // The IOKit connection can go stale across sleep; reopen next tick.             self.localClient = nil             isAvailable = false             publishUnavailableWidgetSnapshot()             messageText = LocalizedControlText { error.localizedDescription }         }     }{
-        // While a service still needs setup or approval, keep polling every
-        // tick so approving it in System Settings shows up right away.
+    func refresh() {
         let isSettled = helperState == .enabled && !launchAtLoginRequiresApproval
         if !isSettled
             || Date().timeIntervalSince(lastServiceStatusRefresh) >= Self.settledServiceStatusInterval {
@@ -743,24 +690,32 @@ final class FanController: ObservableObject {
             helperClient.setExpectedFanCount(fans.count)
             evaluateThermalAlerts(using: thermal)
             publishWidgetSnapshot(thermal: thermal)
+
+            // --- ส่งข้อมูลจริงเข้า GoldenGate Touch Bar ---
+            let goldenGateMetrics = GoldenGateMetrics(
+                cpuTemp: thermal.cpuCelsius,
+                fanRPM: fans.first?.currentRPM,
+                powerWatts: nil,
+                modeName: "\(mode)"
+            )
+            GoldenGateController.shared.update(metrics: goldenGateMetrics)
+            // --------------------------------------------
+
             if mode == .temperatureCurve, !isPausedForSleep {
                 updateTemperatureCurve(using: thermal)
             }
             isAvailable = true
             if mode == .automatic {
-                // Permission state has its own actionable row; keep the header focused on fan mode.
                 messageText = LocalizedControlText { fanBarText("由 macOS 自动管理", "Managed automatically by macOS") }
             }
             applyStartupPresetIfNeeded()
         } catch {
-            // Fanless Macs report no fan keys; the temperatures read above are still worth logging.
             menuBarThermalResources.record(thermal: thermal, fans: [])
             temperatureLog.record(thermal: thermal, fans: [], mode: mode)
             recordDiagnosticSample(thermal: thermal, error: error)
             compatibilityObservation = CompatibilityObservation(
                 sampledAt: thermal.sampledAt, thermal: thermal, fanCount: nil, connectionFailed: false
             )
-            // The IOKit connection can go stale across sleep; reopen next tick.
             self.localClient = nil
             isAvailable = false
             publishUnavailableWidgetSnapshot()
@@ -768,7 +723,6 @@ final class FanController: ObservableObject {
         }
     }
 
-    /// Read-only diagnostic path: never refresh modes, register services or issue helper writes.
     func detectCompatibility() {
         do {
             if localClient == nil { localClient = try makeReadingSource() }
@@ -801,8 +755,6 @@ final class FanController: ObservableObject {
         diagnosticSamples = Array(diagnosticSamples.suffix(30))
     }
 
-    /// Explicit collection only. Does not call refresh(), change fan modes, or request authorization.
-    /// Slow evidence is gathered off the main actor with a dedicated read-only SMC reader.
     func collectDiagnosticReport() async -> DiagnosticReport {
         let state: String
         switch helperState {
@@ -835,8 +787,6 @@ final class FanController: ObservableObject {
         return report
     }
 
-    /// Saved control evidence for this device/version. Recovering it from report receipts reads
-    /// the Keychain, so that is tried once per device/version, not on every launch.
     static func loadControlHistory(
         for device: CompatibilityDevice, store: CompatibilityControlHistoryStore, recoversFromReceipts: Bool,
         loadReceipts: () throws -> [CompatibilitySavedReceipt]
@@ -850,7 +800,6 @@ final class FanController: ObservableObject {
         return recovered
     }
 
-    /// Restoration failure outranks a control error, which outranks cancellation.
     static func compatibilityControlMessage(for result: CompatibilityControlTestResult) -> String {
         guard result.restored else {
             return fanBarFormat("恢复系统控制失败：%@。请点击“恢复系统控制”重试。",
@@ -868,8 +817,6 @@ final class FanController: ObservableObject {
             "Control test finished; system automatic control restored. Review the results below.")
     }
 
-    /// Ask only a registered, approved helper: diagnostics must never register or approve one.
-    /// The query can make launchd start an enabled helper on demand, which changes no fan state.
     static func runningHelper(
         state: HelperState, query: @Sendable () async -> HelperBuildQuery
     ) async -> DiagnosticRunningHelper {
@@ -885,11 +832,8 @@ final class FanController: ObservableObject {
         controlEvidenceRecordedAt = record.recordedAt
     }
 
-    /// Tests start only from system control, so restoration has one unambiguous target.
     func testCompatibilityControl() {
         guard !isBusy, helperState == .enabled, mode == .automatic else { return }
-        // The test drives the fans itself; neither a lockout retry nor a pending
-        // startup preset may take over afterwards.
         smcLockoutRetrier.cancel()
         startupPresetCoordinator.cancel()
         isBusy = true
@@ -977,9 +921,6 @@ final class FanController: ObservableObject {
 
     static let fixedRPMPresets = [2500, 3500, 4500, 5500]
 
-    /// The RPM range every fan can hold: from the highest fan minimum to the
-    /// lowest fan maximum, so one target is valid for all fans. Nil until the
-    /// fans have been read or when their ranges do not overlap.
     var fixedRPMRange: ClosedRange<Int>? {
         guard let lower = fans.map(\.minimumRPM).max(),
               let upper = fans.map(\.maximumRPM).min(),
@@ -993,8 +934,6 @@ final class FanController: ObservableObject {
         applyFixedRPM(rpm, resetsAutomaticRestore: true)
     }
 
-    /// Applies a hand-entered RPM. Values outside the hardware range are
-    /// rejected here too, not only in the editor.
     func setCustomFixedRPM(_ rpm: Int) {
         guard let range = fixedRPMRange, range.contains(rpm) else {
             let failure = LocalizedControlText { fanBarText("转速超出风扇支持的范围", "That RPM is outside the fans' supported range") }
@@ -1039,7 +978,6 @@ final class FanController: ObservableObject {
                 manualControlFailure = nil
                 manualControlEvidence = .requestSucceeded
                 mode = .fixed(rpm)
-                // Remember the accepted target, including values that match a preset.
                 customFixedRPM = rememberedRPM
                 clearTemperatureCurveState()
                 completeControlSwitch(resetsAutomaticRestore: resetsAutomaticRestore)
@@ -1070,7 +1008,6 @@ final class FanController: ObservableObject {
         }
     }
 
-    /// Activates a cooling preset by running its temperature curve (menu entry).
     func setCoolingPreset(_ preset: CoolingPresetID) {
         controlNotice = nil
         selectCoolingCurvePreset(preset, enableControl: true, resetsAutomaticRestore: true)
@@ -1087,7 +1024,6 @@ final class FanController: ObservableObject {
         restoreAutomatic(trigger: .user)
     }
 
-    /// Saves the preset to apply on future launches without changing the active mode now.
     func setStartupCoolingPreset(_ preset: CoolingPresetID?) {
         let validated = preset.flatMap { presetExists($0) ? $0 : nil }
         startupCoolingPreset = validated
@@ -1095,8 +1031,6 @@ final class FanController: ObservableObject {
         startupPresetCoordinator.cancelIfPending()
     }
 
-    /// Arms the configured startup preset once per launch and applies it as soon
-    /// as the helper and live sensor readings are ready.
     func beginStartupPresetApplication() {
         startupPresetCoordinator.arm(preset: startupCoolingPreset, at: startupPresetRuntime.now())
         applyStartupPresetIfNeeded()
@@ -1109,7 +1043,6 @@ final class FanController: ObservableObject {
             return
         }
         let profile = curveProfile(for: preset)
-        // Require a live reading from this session rather than disk-loaded history.
         let hasUsableTemperature = compatibilityObservation?.thermal.flatMap {
             controlTemperature(from: $0, profile: profile)
         } != nil
@@ -1142,7 +1075,6 @@ final class FanController: ObservableObject {
         controlNotice = nil
     }
 
-    /// Turns a handed-back mode on again for `duration`, as "Turn on again" and "Try again" do.
     func turnOnAgain(_ resumable: ResumableMode, for duration: AutomaticRestoreDuration) {
         guard mode == .automatic else { return }
         removeDeliveredHandBackNotification(HandBackNotification.endedIdentifier)
@@ -1155,7 +1087,6 @@ final class FanController: ObservableObject {
         }
     }
 
-    /// Runs the failure banner's button.
     func performRecovery(_ recovery: ModeActionFeedback.Recovery) {
         switch recovery {
         case .retry(.preset(let preset)): setCoolingPreset(preset)
@@ -1164,14 +1095,12 @@ final class FanController: ObservableObject {
         case .openHelperSettings: openHelperSettings()
         case .enableHelper: enableHelper()
         case .chooseTemperatureSource:
-            // The source picker lives with the curve in Settings.
             clearModeActionFeedback()
             SettingsWindowPresenter.shared.show(controller: self)
         }
     }
 
     #if DEBUG
-    /// Puts the panel into states that otherwise need real fans or a running timer.
     func setControlStateForTesting(
         notice: ControlNotice?,
         feedback: ModeActionFeedback? = nil,
@@ -1185,7 +1114,6 @@ final class FanController: ObservableObject {
 
     func setPanelVisible(_ visible: Bool) {
         isPanelVisible = visible
-        // Whatever the panel now shows needs no banner of its own.
         if visible {
             removeDeliveredHandBackNotification(HandBackNotification.soonIdentifier)
             refreshBannerTopMemoryAppIfNeeded(force: true)
@@ -1198,8 +1126,6 @@ final class FanController: ObservableObject {
         if enabled { requestHandBackNotificationPermissionIfNeeded(force: true) }
     }
 
-    /// Asked when a timed manual mode starts, while the user is looking at
-    /// FanBar, rather than in the middle of whatever they do next.
     private func requestHandBackNotificationPermissionIfNeeded(force: Bool = false) {
         guard handBackRemindersEnabled, let notificationCenter,
               force || !requestedHandBackNotificationPermission else { return }
@@ -1207,7 +1133,6 @@ final class FanController: ObservableObject {
         notificationCenter.requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
-    /// Posts a hand-back notice as a notification, only while the panel is closed.
     private func postHandBackNotification(_ notice: ControlNotice, identifier: String) {
         guard !isPanelVisible, handBackRemindersEnabled, let notificationCenter else { return }
         let sessionDuration: AutomaticRestoreDuration
@@ -1250,12 +1175,10 @@ final class FanController: ObservableObject {
             guard case .handedBack(let resumable, _, let duration, _) = controlNotice else { return }
             turnOnAgain(resumable, for: duration)
         default:
-            // A click on the notification itself opens the panel, where the notice waits.
             showPanel?()
         }
     }
 
-    /// Enables smart curve control for the currently selected panel preset.
     func setTemperatureCurveEnabled(_ enabled: Bool) {
         if enabled {
             selectCoolingCurvePreset(
@@ -1268,12 +1191,10 @@ final class FanController: ObservableObject {
         }
     }
 
-    /// Updates the active panel preset’s curve in place and persists that slot.
     func setCurveProfile(_ profile: FanCurveProfile) {
         setCurveProfile(profile, for: curveCoolingPreset)
     }
 
-    /// Returns a preset's latest curve without changing which preset is shown.
     func curveProfile(for preset: CoolingPresetID) -> FanCurveProfile {
         if preset == curveCoolingPreset {
             return curveProfile
@@ -1291,7 +1212,6 @@ final class FanController: ObservableObject {
         }
     }
 
-    /// Writes a curve into its slot without touching the active selection.
     private func storeCurveProfile(_ profile: FanCurveProfile, for preset: CoolingPresetID) {
         switch preset {
         case .builtIn(let builtIn):
@@ -1303,8 +1223,6 @@ final class FanController: ObservableObject {
         }
     }
 
-    /// Replaces one stored preset without unexpectedly switching the editor.
-    /// This is used by Undo when the user has moved to another preset meanwhile.
     func setCurveProfile(_ profile: FanCurveProfile, for preset: CoolingPresetID) {
         guard presetExists(preset) else { return }
         let sanitized = profile.sanitized()
@@ -1318,8 +1236,6 @@ final class FanController: ObservableObject {
         }
     }
 
-    /// Applies a curve replacement and registers its inverse so the standard
-    /// macOS Undo/Redo commands remain available after an automatic save.
     func replaceCurveProfile(
         _ profile: FanCurveProfile,
         for preset: CoolingPresetID,
@@ -1333,8 +1249,6 @@ final class FanController: ObservableObject {
 
         setCurveProfile(replacement, for: preset)
         guard let undoManager else { return }
-        // NSUndoManager runs this @Sendable handler on the registering thread
-        // (main for UI). Assume the main actor so Swift 6 accepts the hop.
         undoManager.registerUndo(withTarget: self) { target in
             MainActor.assumeIsolated {
                 target.replaceCurveProfile(
@@ -1348,7 +1262,6 @@ final class FanController: ObservableObject {
         undoManager.setActionName(actionName)
     }
 
-    /// Switch which panel preset’s curve is being edited (settings). Optionally start control.
     func selectCoolingCurvePreset(
         _ preset: CoolingPresetID,
         enableControl: Bool = false,
@@ -1374,8 +1287,6 @@ final class FanController: ObservableObject {
         }
     }
 
-    /// Commits a prepared curve selection only after its hardware activation
-    /// succeeds. Kept internal so the transaction boundary remains testable.
     func completeCurveActivation(
         preset: CoolingPresetID,
         profile: FanCurveProfile,
@@ -1390,8 +1301,6 @@ final class FanController: ObservableObject {
         FanCurvePreferences.save(slots: curvePresetSlots, selection: preset)
     }
 
-    /// Restores the factory curve for the active panel preset only. Custom
-    /// presets have no factory curve, so this does nothing for them.
     func resetActiveCurvePresetToFactory(
         undoManager: UndoManager? = nil,
         actionName: String = ""
@@ -1407,7 +1316,6 @@ final class FanController: ObservableObject {
 
     // MARK: - Preset catalog
 
-    /// Built-ins first, then custom presets in creation order.
     var allPresets: [CoolingPresetSummary] {
         FanCoolingPreset.allCases.map {
             CoolingPresetSummary(id: .builtIn($0), title: $0.title, systemImage: $0.systemImage)
@@ -1439,7 +1347,6 @@ final class FanController: ObservableObject {
         }
     }
 
-    /// Names every other preset shows, for duplicate checks.
     func takenPresetNames(excluding preset: CoolingPresetID? = nil) -> [String] {
         allPresets.filter { $0.id != preset }.map(\.title)
     }
@@ -1448,9 +1355,6 @@ final class FanController: ObservableObject {
         CustomPresetRules.problem(with: name, takenNames: takenPresetNames(excluding: preset))
     }
 
-    /// Creates a custom preset from another preset's curve and selects it for
-    /// editing. Selecting never starts control on its own (same as a tile
-    /// click), unless curve control is already running.
     @discardableResult
     func createCustomPreset(
         name: String,
@@ -1470,7 +1374,6 @@ final class FanController: ObservableObject {
         return id
     }
 
-    /// "Duplicate" / "Duplicate as Custom Preset": no dialog, a free copy name.
     @discardableResult
     func duplicatePreset(_ source: CoolingPresetID) -> CoolingPresetID? {
         guard presetExists(source) else { return nil }
@@ -1488,7 +1391,6 @@ final class FanController: ObservableObject {
         )
     }
 
-    /// Returns the problem when the name is rejected; the old name is kept.
     @discardableResult
     func renameCustomPreset(_ preset: CoolingPresetID, to name: String) -> CustomPresetRules.NameProblem? {
         guard case .custom(let id) = preset,
@@ -1507,9 +1409,6 @@ final class FanController: ObservableObject {
         CustomCoolingPresetStore.save(customPresets)
     }
 
-    /// Deletes a custom preset. While it is running, control moves to Balanced
-    /// and stays on curve control so the fans do not jump; while it is only
-    /// selected, the preset before it is selected instead.
     func deleteCustomPreset(_ preset: CoolingPresetID) {
         guard case .custom(let id) = preset,
               let index = customPresets.firstIndex(where: { $0.id == id }) else { return }
@@ -1577,7 +1476,6 @@ final class FanController: ObservableObject {
         setCurveProfile(next)
     }
 
-    /// Inserts a control point after `id` and returns the new point's id.
     @discardableResult
     func insertCurvePoint(after id: UUID) -> UUID? {
         guard let next = curveProfile.insertingPoint(after: id) else { return nil }
@@ -1598,17 +1496,12 @@ final class FanController: ObservableObject {
         guard threshold != highTemperatureThresholdCelsius else { return }
         highTemperatureThresholdCelsius = threshold
         UserDefaults.standard.set(threshold, forKey: ThermalAlertSettings.thresholdKey)
-        // Keep the monitor's episode state: the slider calls this for every
-        // degree while dragging, and resetting would re-alert at each step.
-        // Re-checking drops sensors now below the threshold and alerts once
-        // for sensors that newly exceed it.
         thermalAlertMonitor.thresholdCelsius = threshold
         if let latest = latestThermalReading() {
             evaluateThermalAlerts(using: latest)
         }
     }
 
-    /// Choosing a system sound plays it, as the system Sound settings do.
     func setHighTemperatureAlertSound(_ sound: ThermalAlertSound) {
         highTemperatureAlertSound = sound
         if let storedValue = sound.storedValue {
@@ -1676,7 +1569,6 @@ final class FanController: ObservableObject {
 
                 self.highTemperatureNotificationsEnabled = true
                 self.thermalAlertMonitor.reset()
-                // The first alert after switching on should be heard.
                 self.thermalAlertSoundGate.reset()
                 UserDefaults.standard.set(
                     true,
@@ -1704,7 +1596,6 @@ final class FanController: ObservableObject {
             return
         }
 
-        // Initial activation intentionally skips hysteresis and rate limiting.
         let fraction = profile.fraction(at: temperature)
         isBusy = true
         if resetsAutomaticRestore { switchFeedback = .began }
@@ -1753,8 +1644,6 @@ final class FanController: ObservableObject {
               curveUpdateTask == nil else { return }
         guard let temperature = controlTemperature(from: reading) else {
             curveMissingTemperatureSamples += 1
-            // Idle GPUs briefly drop out of the sensor list; only give up
-            // after ~30 s with no usable chip temperature at all.
             if curveMissingTemperatureSamples >= 15 {
                 messageText = LocalizedControlText {
                     fanBarText("温度传感器不可用，正在恢复系统控制…", "Temperature sensor unavailable; restoring system control…")
@@ -1793,10 +1682,7 @@ final class FanController: ObservableObject {
                 self.curveOutputFraction = fraction
                 self.updateCurveMessage()
             } catch {
-                // A transient failure (sleep, helper restart) is not compatibility evidence.
                 guard self.mode == .temperatureCurve else { return }
-                // A failed write leaves the fans with macOS (the helper rolls back), so
-                // the old output is no base for the next step's rate limit.
                 self.curveOutputFraction = nil
                 if self.curveLockoutBreaker.recordFailure(error) {
                     self.stopControlForSMCLockout()
@@ -1809,8 +1695,6 @@ final class FanController: ObservableObject {
         }
     }
 
-    /// Applies persistent falling-edge hysteresis, then rate-limits the step.
-    /// `force` skips both for profile edits and wake re-application.
     private func targetCurveFraction(for temperature: Double, force: Bool) -> Float {
         FanCurveControlTarget.fraction(
             profile: curveProfile,
@@ -1878,8 +1762,6 @@ final class FanController: ObservableObject {
         }
     }
 
-    /// Every write that changes the mode waits here first, so it never overlaps
-    /// a curve step, a lockout retry or a hand-back that is still with the helper.
     private func finishPendingCurveUpdate() async {
         let pending = curveUpdateTask
         pending?.cancel()
@@ -1896,10 +1778,6 @@ final class FanController: ObservableObject {
         curveLockoutBreaker.reset()
     }
 
-    /// The SMC keeps refusing fan-mode writes. Stop steering and ask the helper
-    /// to hand back (clearing the unlock key works even when the mode key
-    /// refuses), then try the same mode again in the background: the refusal
-    /// often clears by itself minutes after wake.
     private func stopControlForSMCLockout() {
         let resumable = currentResumableMode
         let sessionDuration = automaticRestoreDuration
@@ -1930,7 +1808,6 @@ final class FanController: ObservableObject {
         }
         retrier.resolveWrite = { [weak self] in self?.smcLockoutRecoveryWrite(for: $0) }
         retrier.perform = { [weak self, helperClient] write in
-            // Never let the retry overtake the hand-back it follows.
             await self?.handBackTask?.value
             switch write {
             case .fixedRPM(let rpm): try await helperClient.setAllFans(rpm: rpm)
@@ -1948,7 +1825,6 @@ final class FanController: ObservableObject {
         guard mode == .automatic else { return }
         turnOnAgain(recovery.mode, for: recovery.duration)
         guard !isBusy else { return }
-        // The switch did not start, so nothing else will move the fans off the retry's write.
         handBackInBackground()
     }
 
@@ -1968,16 +1844,12 @@ final class FanController: ObservableObject {
         return SMCLockoutRecovery.write(for: resumable, profile: profile, reading: latestThermalReading())
     }
 
-    /// Changes the default from Settings and applies it to any in-progress
-    /// manual session.
     func setDefaultAutomaticRestoreDuration(_ duration: AutomaticRestoreDuration) {
         defaultAutomaticRestoreDuration = duration
         UserDefaults.standard.set(duration.rawValue, forKey: automaticRestorePreferenceKey)
-        // "Never" must mean never, including the session already running.
         setAutomaticRestoreDuration(duration)
     }
 
-    /// Adjusts only the current manual session from the panel.
     func setAutomaticRestoreDuration(_ duration: AutomaticRestoreDuration) {
         automaticRestoreDuration = duration
         if mode != .automatic {
@@ -1985,7 +1857,6 @@ final class FanController: ObservableObject {
         }
     }
 
-    /// Why control is returning to macOS; only the user's own choice goes unannounced.
     enum RestoreTrigger: Equatable {
         case user
         case timer
@@ -2002,7 +1873,6 @@ final class FanController: ObservableObject {
         }
     }
 
-    /// The manual mode running now, in a form "Turn on again" can repeat.
     private var currentResumableMode: ResumableMode? {
         switch mode {
         case .automatic: nil
@@ -2011,7 +1881,6 @@ final class FanController: ObservableObject {
         }
     }
 
-    // Restoring is one transaction: announce, request, then report the outcome.
     // swiftlint:disable:next function_body_length
     private func restoreAutomatic(trigger: RestoreTrigger) {
         let triggeredByTimer = trigger == .timer
@@ -2021,7 +1890,6 @@ final class FanController: ObservableObject {
             }
             return
         }
-        // Captured before the session is cleared, so the notice can offer the same mode back.
         let resumable = currentResumableMode
         let sessionDuration = automaticRestoreDuration
         guard helperState == .enabled else {
@@ -2088,8 +1956,6 @@ final class FanController: ObservableObject {
         }
     }
 
-    /// Records a hand-back the user did not ask for, and tells them about it:
-    /// in the panel when it is open, otherwise as a notification.
     private func announceHandBack(
         of resumable: ResumableMode?,
         trigger: RestoreTrigger,
@@ -2143,7 +2009,6 @@ final class FanController: ObservableObject {
         }
     }
 
-    /// The last minute: offer to extend before the fans go back to macOS.
     private func warnBeforeHandBack(deadline: Date) {
         guard mode != .automatic, automaticRestoreDeadline == deadline,
               let resumable = currentResumableMode else { return }
@@ -2152,7 +2017,6 @@ final class FanController: ObservableObject {
         postHandBackNotification(notice, identifier: HandBackNotification.soonIdentifier)
     }
 
-    /// Ends a pending warning: the session was extended, changed or is over.
     private func cancelHandBackWarning() {
         automaticRestoreWarningTask?.cancel()
         automaticRestoreWarningTask = nil
@@ -2187,7 +2051,6 @@ final class FanController: ObservableObject {
         sleepCoordinator.clearSavedRestoreRemaining()
         automaticRestoreTask = nil
         automaticRestoreDeadline = nil
-        // Back in Automatic: the next manual session starts from the default.
         automaticRestoreDuration = defaultAutomaticRestoreDuration
     }
 
@@ -2195,7 +2058,6 @@ final class FanController: ObservableObject {
         fanBarText("连不上控制服务", "Can't reach the control service")
     }
 
-    /// The failure banner's second line: who is driving the fans after the request failed.
     private func safetyLine() -> LocalizedControlText {
         switch mode {
         case .automatic:
@@ -2213,7 +2075,6 @@ final class FanController: ObservableObject {
         }
     }
 
-    /// The helper refused to start a preset's curve.
     private func failCurveActivation(error: Error, preset: CoolingPresetID) {
         let failure = LocalizedControlText { [weak self = self] in
             guard let self else { return "" }
@@ -2240,7 +2101,6 @@ final class FanController: ObservableObject {
         )
     }
 
-    /// A curve that cannot start because its temperature source reads nothing.
     private func failMissingTemperature(for preset: CoolingPresetID, profile: FanCurveProfile) {
         let failure = LocalizedControlText {
             fanBarFormat("未读取到可用于%@温控的温度来源", "No temperature is available for %@ curve control", profile.sensor.title)
@@ -2264,7 +2124,6 @@ final class FanController: ObservableObject {
         )
     }
 
-    /// A switch the controller refused before asking the helper.
     private func rejectSwitchBeforeRequest() {
         let failure = LocalizedControlText {
             fanBarText("请先启用并批准控制服务", "Enable and approve the control service first")
@@ -2273,7 +2132,6 @@ final class FanController: ObservableObject {
         let title: LocalizedControlText
         let recovery: ModeActionFeedback.Recovery?
         if helperState == .enabled {
-            // Only reachable while another switch is still in flight.
             title = LocalizedControlText { fanBarText("上一次切换还没完成", "The last switch hasn't finished yet") }
             recovery = nil
         } else {
@@ -2293,8 +2151,6 @@ final class FanController: ObservableObject {
         )
     }
 
-    /// Reports a helper request that failed, or marks the Mac as unable to
-    /// take manual control at all when that is what the helper said.
     private func failSwitch(
         error: Error,
         message: LocalizedControlText,
@@ -2302,13 +2158,10 @@ final class FanController: ObservableObject {
         retry: ModeActionFeedback.RetryTarget
     ) {
         if (error as? HelperClientError)?.indicatesMissingFanModeKey == true {
-            // A permanent hardware limit, not a failed attempt: the panel
-            // disables the mode strip and explains instead of failing each time.
             manualControlUnsupported = true
             clearModeActionFeedback()
             return
         }
-        // A failed start from Automatic leaves no session whose duration to keep.
         if mode == .automatic { automaticRestoreDuration = defaultAutomaticRestoreDuration }
         let isConnection = helperSettingsActionNeeded(for: error)
         modeActionFeedback = ModeActionFeedback(
@@ -2321,8 +2174,6 @@ final class FanController: ObservableObject {
         )
     }
 
-    /// Starts/replaces local mode feedback so a second attempt immediately
-    /// supersedes an older error instead of stacking transient banners.
     func beginModeAction(_ message: String) {
         modeActionFeedback = ModeActionFeedback(kind: .inProgress, message: message)
     }
@@ -2335,14 +2186,11 @@ final class FanController: ObservableObject {
         )
     }
 
-    /// Only transport failures point to authorization. SMC validation errors
-    /// remain ordinary failures and should not send users to System Settings.
     private func helperSettingsActionNeeded(for error: Error) -> Bool {
         (error as? HelperClientError)?.isConnectionFailure == true
     }
 
     private func beginModeAction(_ message: LocalizedControlText) {
-        // Every mode switch starts here; once one is under way, stop retrying the refused mode.
         smcLockoutRetrier.cancel()
         modeActionFeedback = ModeActionFeedback(kind: .inProgress, localizedMessage: message)
     }
@@ -2356,8 +2204,6 @@ final class FanController: ObservableObject {
     }
 
     func quit() {
-        // Our exit closes the XPC connection and the helper restores automatic
-        // control itself, so a slow unlock reply must not hold Quit open.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             NSApplication.shared.terminate(nil)
         }
@@ -2392,8 +2238,6 @@ final class FanController: ObservableObject {
         }
     }
 
-    /// Re-registers the bundled daemon once after an app overwrite so the running
-    /// XPC service uses the same protocol version as the visible UI.
     private func migrateHelperIfNeeded() {
         guard !helperMigrationAttempted else { return }
         guard helperBuildVersion != "unknown" else {
@@ -2414,9 +2258,6 @@ final class FanController: ObservableObject {
             return
         }
 
-        // Legacy launchd registration already required an administrator prompt.
-        // Do not immediately ask for a second prompt on the first Big Sur setup;
-        // later bundle-version changes still take the migration path below.
         if LegacyHelperDaemon.isUsed(on: ProcessInfo.processInfo.operatingSystemVersion), savedVersion == nil {
             UserDefaults.standard.set(
                 helperBuildVersion,
@@ -2466,8 +2307,6 @@ final class FanController: ObservableObject {
             )
             refreshHelperStatus()
         } catch {
-            // Keep the actionable permission state visible; never apply a startup
-            // preset to an unmigrated helper or overwrite this message.
             startupPresetCoordinator.cancel()
             messageText = LocalizedControlText {
                 fanBarText("控制服务更新失败，请重新打开 FanBar", "Control service update failed; reopen FanBar")
@@ -2478,8 +2317,6 @@ final class FanController: ObservableObject {
 
     private func reRegisterHelper() async throws {
         try await helperService.unregister()
-        // launchd needs a short moment to remove the old submission before the
-        // same daemon label can be registered again.
         for attempt in 0..<3 {
             do {
                 try helperService.register()
@@ -2497,8 +2334,6 @@ final class FanController: ObservableObject {
         launchAtLoginRequiresApproval = loginItemService.status == .requiresApproval
     }
 
-    /// Shared by `publishWidgetSnapshot` and `publishUnavailableWidgetSnapshot`
-    /// so the fan-mode -> widget-mode mapping only lives in one place.
     private func widgetSnapshotMode(for mode: Mode) -> FanBarWidgetSnapshot.Mode {
         switch mode {
         case .automatic:
@@ -2551,19 +2386,7 @@ final class FanController: ObservableObject {
         publishWidgetSnapshotIfNeeded(snapshot)
     }
 
-    /// The snapshot file must be current at the instant WidgetKit reloads the
-    /// timeline, so the write is deliberately NOT tied to the reload cadence:
-    /// gating both on the same multi-minute window made the widget render data
-    /// that was already one full window old, which reads as "the RPM is stuck".
-    /// The write is a ~300-byte atomic file write, so a short floor is enough
-    /// to keep the 2s refresh timer from rewriting on every tick; only
-    /// `reloadTimelines` stays throttled, because it draws on a WidgetKit
-    /// budget. Availability transitions bypass the floor entirely.
     private static let widgetSnapshotMinimumWriteInterval: TimeInterval = 5
-    /// While FanBar is running, ask WidgetKit to render a fresh snapshot at a
-    /// useful telemetry cadence. WidgetKit may still coalesce requests, but a
-    /// one-minute floor avoids the previous five-minute lag without sending a
-    /// reload for every two-second sensor sample.
     private static let widgetTimelineMinimumReloadInterval: TimeInterval = 60
 
     private func publishWidgetSnapshotIfNeeded(_ snapshot: FanBarWidgetSnapshot) {
