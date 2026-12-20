@@ -15,11 +15,16 @@ jobs:
       - name: Select latest Xcode
         run: sudo xcode-select -s /Applications/Xcode.app
 
-      - name: Build FanBar
-        run: swift build -c release
+      - name: Build FanBar and Package DMG
+        run: |
+          swift build -c release --product FanBar
+          mkdir -p dist/FanBar.app/Contents/MacOS
+          cp .build/release/FanBar dist/FanBar.app/Contents/MacOS/FanBar
+          chmod +x dist/FanBar.app/Contents/MacOS/FanBar
+          hdiutil create -volname "FanBar GoldenGate" -srcfolder dist/FanBar.app -ov -format UDZO FanBar-GoldenGate.dmg
 
-      - name: Upload Build Artifact
+      - name: Upload DMG Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FanBar-GoldenGate-Build
-          path: .build/release/
+          name: FanBar-GoldenGate-DMG
+          path: FanBar-GoldenGate.dmg
