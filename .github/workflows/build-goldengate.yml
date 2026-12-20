@@ -19,8 +19,12 @@ jobs:
         run: |
           swift build -c release --product FanBar
           mkdir -p dist/FanBar.app/Contents/MacOS
+          mkdir -p dist/FanBar.app/Contents/Frameworks
           cp .build/release/FanBar dist/FanBar.app/Contents/MacOS/FanBar
+          cp -R .build/release/Sparkle.framework dist/FanBar.app/Contents/Frameworks/
           chmod +x dist/FanBar.app/Contents/MacOS/FanBar
+          install_name_tool -add_rpath "@executable_path/../Frameworks" dist/FanBar.app/Contents/MacOS/FanBar || true
+          codesign --force --deep --sign - dist/FanBar.app
           hdiutil create -volname "FanBar GoldenGate" -srcfolder dist/FanBar.app -ov -format UDZO FanBar-GoldenGate.dmg
 
       - name: Upload DMG Artifact
