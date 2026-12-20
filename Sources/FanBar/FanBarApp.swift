@@ -23,6 +23,13 @@ final class FanBarAppDelegate: NSObject, NSApplicationDelegate {
         CLIServer.shared.start(controller: controller)
         RaycastScriptsInstaller.shared.syncIfSetUp()
         controller.beginStartupPresetApplication()
+
+        // --- เริ่มทำงาน GoldenGate Touch Bar Add-on ---
+        if GoldenGateController.shared.isEnabled {
+            GoldenGateController.shared.start()
+        }
+        // ---------------------------------------------
+
         // Optional local launch convenience; appearance always follows macOS.
         if CommandLine.arguments.contains("--show-panel") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -38,6 +45,7 @@ final class FanBarAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        GoldenGateController.shared.stop()
         CLIServer.shared.stop()
         RuntimeDiagnostics.shared.record(.app, .shutdown, .succeeded)
     }
