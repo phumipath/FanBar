@@ -415,6 +415,12 @@ Apple Silicon 的控制序列參考了採用 MIT 授權的 [`agoodkind/macos-smc
       </a>
     </td>
     <td align="center">
+      <a href="https://github.com/phumipath">
+        <img src="https://avatars.githubusercontent.com/u/177324112?v=4&amp;s=128" width="64" height="64" alt="phumipath"><br>
+        <sub><b>phumipath</b></sub>
+      </a>
+    </td>
+    <td align="center">
       <a href="https://github.com/anaveto">
         <img src="https://avatars.githubusercontent.com/u/30415728?v=4&amp;s=128" width="64" height="64" alt="anaveto"><br>
         <sub><b>anaveto</b></sub>
@@ -424,12 +430,6 @@ Apple Silicon 的控制序列參考了採用 MIT 授權的 [`agoodkind/macos-smc
       <a href="https://github.com/DingWeizhe">
         <img src="https://avatars.githubusercontent.com/u/6461899?v=4&amp;s=128" width="64" height="64" alt="DingWeizhe"><br>
         <sub><b>DingWeizhe</b></sub>
-      </a>
-    </td>
-    <td align="center">
-      <a href="https://github.com/Hisn00w">
-        <img src="https://avatars.githubusercontent.com/u/212549348?v=4&amp;s=128" width="64" height="64" alt="Hisn00w"><br>
-        <sub><b>Hisn00w</b></sub>
       </a>
     </td>
     <td align="center">
